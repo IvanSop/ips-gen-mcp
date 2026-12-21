@@ -21,10 +21,8 @@ from starlette.responses import JSONResponse
 
 from .client import NbsClient, NbsError
 from .validation import (
-    FIELD_LABELS,
     BuildResult,
     build_ips_qr,
-    validate_qr_text,
 )
 
 Lang = Literal["en", "sr_RS", "sr_RS_Latn"]
@@ -44,13 +42,39 @@ mcp = MCPServer(
     title="NBS IPS QR Generator / Validator",
     version="0.1.0",
     instructions=(
-        "Create and validate Serbian NBS IPS QR payment codes. "
-        "For creation, collect the payee account (18 digits), payee name/address, "
-        "amount (for example RSD3596,13), and three-digit payment code. "
-        "Optional fields are payer, purpose, and reference number. "
-        "If required data is missing, the tool returns an actionable error listing "
-        "exactly which fields must be supplied. Use validate_ips_qr for raw QR text "
-        "and validate_ips_qr_image for a PNG/JPEG image supplied as base64."
+        "Create and validate Serbian NBS IPS QR codes for preparing a payment "
+        "order. Scanning an NBS IPS QR code only pre-fills the payment order; "
+        "the payer may change the data, including the amount. This is NOT an "
+        "IPS QR code for instant payments at a point of sale; merchants need an "
+        "acquiring bank for those. "
+        "For creation, collect the payee account (tag R), payee name/address "
+        "(tag N), amount with RSD currency (tag I, e.g. RSD3596,13), and "
+        "three-digit payment code (tag SF). If the payment code is omitted, the "
+        "server defaults it to 289 and reports that in defaults_used. "
+        "Payer (P), purpose (S), and "
+        "reference number (RO) are optional. NBS recommends omitting payer when "
+        "the reference identifies the obligation; the bank may change or ignore "
+        "payer data. Never emit an empty P tag. "
+        "NBS performs detailed format validation. Locally the server only checks "
+        "that required inputs are present and that values do not contain '|'. "
+        "Missing required data returns an actionable error listing the fields. "
+        "When presenting a generated QR, show the PNG image first, then a short "
+        "list of the payment details (account, payee, amount, payment code). "
+        "Do not include the NBS validation status, code, service messages, or "
+        "JSON in the final response unless the user asks for them. "
+        "Format the amount for display with thousands separators and two "
+        "decimals in the response language, e.g. RSD 3,596.13 in English or "
+        "3.596,13 RSD in Serbian. "
+        "If defaults_used is non-empty, mention the defaulted field and value "
+        "in the response, e.g. that payment code 289 was used by default. "
+        "Do not print the raw K:PR|... payload or a code block unless the user "
+        "explicitly asks for it. "
+        "Reply in the user's language. For NBS validation messages, set lang "
+        "to match the prompt: en for English, sr_RS_Latn for Serbian written in "
+        "Latin, and sr_RS for Serbian written in Cyrillic. If NBS errors arrive "
+        "in another language, explain them in the user's language. "
+        "Use validate_ips_qr for raw QR text and validate_ips_qr_image for a "
+        "PNG/JPEG image supplied as base64."
     ),
 )
 
@@ -108,8 +132,8 @@ def _prepare_qr(
             error = "missing_required_fields"
         else:
             message = (
-                "Some payment details are invalid. Show the field errors to "
-                "the user, then try again with corrected values."
+                "A value contains '|', which would corrupt the NBS IPS QR tag "
+                "structure. Correct the field and try again."
             )
             error = "invalid_fields"
         raise _tool_error(error=error, message=message, build=build)
@@ -154,8 +178,8 @@ AccountArg = Annotated[
     str | None,
     Field(
         description=(
-            "Payee account number, tag R. Required. Exactly 18 digits, no "
-            "spaces or dashes (e.g. 845000000040484987)."
+            "Payee account number, tag R. Required. NBS expects 18 digits "
+            "without dashes (e.g. 845000000040484987); NBS validates the format."
         )
     ),
 ]
@@ -163,8 +187,8 @@ PayeeArg = Annotated[
     str | None,
     Field(
         description=(
-            "Payee name and optional address, tag N. Required. Up to 70 "
-            "characters and at most 3 lines; use newlines between lines."
+            "Payee name and optional address, tag N. Required. Use newlines "
+            "for multiple lines; NBS validates the format and length."
         )
     ),
 ]
@@ -172,8 +196,8 @@ AmountArg = Annotated[
     str | None,
     Field(
         description=(
-            "Amount with currency, tag I. Required. Must start with RSD and "
-            "use a decimal comma, e.g. RSD3596,13 or RSD1025,."
+            "Amount with currency, tag I. Required. NBS expects RSD with a "
+            "decimal comma, e.g. RSD3596,13 or RSD1025,."
         )
     ),
 ]
@@ -181,7 +205,9 @@ PaymentCodeArg = Annotated[
     str | None,
     Field(
         description=(
-            "Three-digit payment code, tag SF. Required. E.g. 189 or 289."
+            "Payment code, tag SF. Optional; defaults to 289 when omitted, and "
+            "the result then reports it in defaults_used. NBS expects three "
+            "digits, e.g. 189 or 289."
         )
     ),
 ]
@@ -189,8 +215,10 @@ PayerArg = Annotated[
     str | None,
     Field(
         description=(
-            "Optional payer name and address, tag P. Up to 70 characters and "
-            "at most 3 lines. Omit entirely if not used."
+            "Optional payer name and address, tag P. NBS recommends omitting "
+            "it when the reference number identifies the obligation. Banks may "
+            "change or ignore payer data. When absent, tag P is omitted "
+            "entirely (never |P:|)."
         )
     ),
 ]
@@ -198,7 +226,8 @@ PurposeArg = Annotated[
     str | None,
     Field(
         description=(
-            "Optional payment purpose, tag S. Single line, up to 35 characters."
+            "Optional payment purpose, tag S. NBS expects a single line up to "
+            "35 characters."
         )
     ),
 ]
@@ -206,14 +235,20 @@ ReferenceArg = Annotated[
     str | None,
     Field(
         description=(
-            "Optional reference number, tag RO. Up to 25 characters, digits "
-            "and dashes only."
+            "Optional reference number, tag RO. NBS expects up to 25 "
+            "characters using digits and dashes."
         )
     ),
 ]
 LangArg = Annotated[
     Lang,
-    Field(description="Language of returned NBS validation errors. Default: en."),
+    Field(
+        description=(
+            "Language of returned NBS validation errors. Match the user's "
+            "language: en, sr_RS_Latn (Serbian Latin), or sr_RS (Serbian "
+            "Cyrillic). Default: en."
+        )
+    ),
 ]
 SizeArg = Annotated[
     int | None,
@@ -235,12 +270,13 @@ def build_ips_qr_text(
     purpose: PurposeArg = None,
     reference: ReferenceArg = None,
 ) -> dict[str, Any]:
-    """Build and locally validate the text form of an NBS IPS QR code.
+    """Build the text form of an NBS IPS QR code.
 
-    This does not call the NBS API. Use it to check data or show the exact
-    K:PR|V:01|... payload. Required fields: account, payee, amount,
-    payment_code. Missing or invalid data is returned as a tool error with
-    field details.
+    This does not call the NBS API and is not a format validator. It only
+    checks that required inputs are present and that values do not contain '|'.
+    If payment_code is omitted, 289 is used and reported in defaults_used.
+    The exact K:PR|V:01|... payload is returned. Call create_ips_qr for NBS
+    format validation and QR generation.
     """
 
     build = _prepare_qr(
@@ -252,7 +288,12 @@ def build_ips_qr_text(
         purpose=purpose,
         reference=reference,
     )
-    return {"ok": True, "text": build.text, "fields": build.fields}
+    return {
+        "ok": True,
+        "text": build.text,
+        "fields": build.fields,
+        "defaults_used": build.defaults_used,
+    }
 
 
 @mcp.tool()
@@ -269,10 +310,20 @@ async def create_ips_qr(
 ) -> list[types.ContentBlock]:
     """Create an NBS IPS QR code and return validation details plus the image.
 
-    Calls the NBS /generate endpoint. On success the result includes the
-    canonical text, parsed fields, and a PNG image. If the NBS service rejects
-    the data, its validation errors are returned. Missing required details
-    produce a tool error that lists the missing fields.
+    Calls the NBS /generate endpoint, which performs the authoritative format
+    validation. On success the result includes the canonical text, parsed
+    fields, and a PNG image. If NBS rejects the data, its validation errors are
+    returned. Missing required details produce a tool error.
+    If payment_code is omitted, 289 is used and reported in defaults_used.
+
+    This creates an NBS IPS QR code for payment-order preparation, not an IPS QR
+    code for instant payment at a point of sale. The payer may change the
+    pre-filled payment order in the banking app. When presenting the result,
+    show the image first, then concise payment details. Do not include the
+    validation status/code or service JSON in the response, and format the
+    amount with thousands separators and two decimals in the response language.
+    If defaults_used is non-empty, mention the defaulted field and value.
+    Omit the raw payload and code block unless the user asks for them.
     """
 
     build = _prepare_qr(
@@ -290,6 +341,7 @@ async def create_ips_qr(
         raise _api_error(exc) from exc
 
     result = _normalize_response(payload)
+    result["defaults_used"] = build.defaults_used
     content: list[types.ContentBlock] = []
     image_b64 = payload.get("i")
     if result["ok"] and image_b64:
@@ -308,57 +360,8 @@ async def create_ips_qr(
                 "returned_as": "MCP image content",
             }
             content.append(Image(data=image_bytes, format="png").to_image_content())
-    content.insert(0, _text_content(result))
+    content.append(_text_content(result))
     return content
-
-
-@mcp.tool()
-async def create_ips_qr_png(
-    account: AccountArg = None,
-    payee: PayeeArg = None,
-    amount: AmountArg = None,
-    payment_code: PaymentCodeArg = None,
-    payer: PayerArg = None,
-    purpose: PurposeArg = None,
-    reference: ReferenceArg = None,
-    size: SizeArg = None,
-    lang: LangArg = "en",
-) -> list[types.ContentBlock]:
-    """Create an NBS IPS QR PNG image only.
-
-    Calls the NBS /gen endpoint. Missing or invalid payment details produce a
-    tool error before the network request. The response includes the image
-    content and the canonical QR text.
-    """
-
-    build = _prepare_qr(
-        account=account,
-        payee=payee,
-        amount=amount,
-        payment_code=payment_code,
-        payer=payer,
-        purpose=purpose,
-        reference=reference,
-    )
-    try:
-        image_bytes, mime_type = await get_client().generate_image(
-            build.fields, size=size, lang=lang
-        )
-    except NbsError as exc:
-        raise _api_error(exc) from exc
-
-    result = {
-        "ok": True,
-        "text": build.text,
-        "fields": build.fields,
-        "mime_type": mime_type,
-        "bytes": len(image_bytes),
-    }
-    image_format = mime_type.split("/", 1)[-1]
-    return [
-        _text_content(result),
-        Image(data=image_bytes, format=image_format).to_image_content(),
-    ]
 
 
 @mcp.tool()
@@ -378,16 +381,22 @@ async def validate_ips_qr(
 
     The remote service performs the authoritative validation, including
     point-of-sale PT/EK codes. The result contains the parsed fields and any
-    detailed error messages.
+    detailed error messages. This does not generate point-of-sale codes.
     """
 
-    issues = validate_qr_text(qr_text)
-    if issues:
+    if qr_text is None or not qr_text.strip():
         payload = {
-            "error": "invalid_qr_text",
-            "message": "The QR text is empty or structurally incomplete.",
-            "invalid_fields": [issue.as_dict() for issue in issues],
-            "hint": "Provide the raw QR text including all required tags.",
+            "error": "missing_required_fields",
+            "message": "Required QR text is missing.",
+            "missing_fields": [
+                {
+                    "field": "qr_text",
+                    "tag": "",
+                    "code": "missing",
+                    "message": "Required raw NBS IPS QR text.",
+                }
+            ],
+            "hint": "Provide the raw QR text in TAG:value|TAG:value form.",
         }
         raise ToolError(json.dumps(payload, ensure_ascii=False, indent=2))
 
@@ -484,8 +493,8 @@ async def validate_ips_qr_image(
     return _normalize_response(payload)
 
 
-@mcp.custom_route("/healthz", methods=["GET"])
-async def healthz(_: Request) -> JSONResponse:
+@mcp.custom_route("/health", methods=["GET"])
+async def health(_: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 

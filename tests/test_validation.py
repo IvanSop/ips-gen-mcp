@@ -1,7 +1,4 @@
-from ips_gen_mcp.validation import (
-    build_ips_qr,
-    validate_qr_text,
-)
+from ips_gen_mcp.validation import build_ips_qr
 
 
 def test_build_full_qr():
@@ -49,36 +46,75 @@ def test_all_required_fields_reported_missing():
     result = build_ips_qr()
     assert not result.ok
     missing = {issue.field for issue in result.issues if issue.code == "missing"}
-    assert missing == {"account", "payee", "amount", "payment_code"}
-    assert {issue.tag for issue in result.issues} == {"R", "N", "I", "SF"}
+    assert missing == {"account", "payee", "amount"}
+    assert {issue.tag for issue in result.issues} == {"R", "N", "I"}
+    assert result.defaults_used == {"payment_code": "289"}
 
 
-def test_invalid_values_are_reported():
+def test_payment_code_defaults_to_289():
+    result = build_ips_qr(
+        account="845000000040484987",
+        payee="JP EPS",
+        amount="RSD10,00",
+    )
+    assert result.ok
+    assert result.fields["SF"] == "289"
+    assert result.text.endswith("|SF:289")
+    assert result.defaults_used == {"payment_code": "289"}
+
+
+def test_explicit_payment_code_is_not_marked_as_default():
+    result = build_ips_qr(
+        account="845000000040484987",
+        payee="JP EPS",
+        amount="RSD10,00",
+        payment_code="189",
+    )
+    assert result.ok
+    assert result.fields["SF"] == "189"
+    assert result.defaults_used == {}
+
+
+def test_format_rules_are_delegated_to_nbs():
+    """The builder no longer enforces NBS format rules."""
     result = build_ips_qr(
         account="840-955845-10",
         payee="L1\nL2\nL3\nL4",
         amount="RSD.01",
         payment_code="18",
+        payer="  Payer  ",
+        purpose="X" * 100,
         reference="12 34",
     )
-    fields = {issue.field for issue in result.issues}
-    assert fields == {"account", "payee", "amount", "payment_code", "reference"}
+    assert result.ok
+    assert "R:840-955845-10" in result.text
+    assert "I:RSD.01" in result.text
+    assert "SF:18" in result.text
+    assert "P:  Payer  " in result.text
+    assert "S:" + ("X" * 100) in result.text
+    assert "RO:12 34" in result.text
 
 
-def test_amount_decimal_delimiter_matches_nbs():
-    base = {
-        "account": "845000000040484987",
-        "payee": "JP EPS",
-        "payment_code": "189",
-    }
-    for valid_amount in ("RSD3596,13", "RSD3596,1", "RSD3596,", "RSD0,00"):
-        assert build_ips_qr(amount=valid_amount, **base).ok
-    for invalid_amount in ("RSD3596.13", "RSD3596", "RSD3596,123"):
-        assert not build_ips_qr(amount=invalid_amount, **base).ok
+def test_pipe_in_a_value_is_rejected():
+    result = build_ips_qr(
+        account="845000000040484987",
+        payee="JP EPS|I:RSD1,00",
+        amount="RSD10,00",
+        payment_code="189",
+    )
+    assert not result.ok
+    assert [issue.field for issue in result.issues] == ["payee"]
+    assert result.issues[0].code == "invalid"
 
 
-def test_raw_text_validation_reports_missing_tags():
-    issues = validate_qr_text("K:PR|V:01|C:1|R:845000000040484987|N:JP EPS|I:RSD1,00|")
-    messages = " ".join(issue.message for issue in issues)
-    assert "Must not end with '|'" in messages
-    assert "SF" in messages
+def test_empty_payer_never_produces_empty_p_tag():
+    result = build_ips_qr(
+        account="845000000040484987",
+        payee="JP EPS",
+        amount="RSD10,00",
+        payment_code="189",
+        payer="",
+    )
+    assert result.ok
+    assert "|P:|" not in result.text
+    assert "|P:" not in result.text

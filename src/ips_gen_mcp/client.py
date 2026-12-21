@@ -123,39 +123,6 @@ class NbsClient:
         )
         return _json_object(response)
 
-    async def generate_image(
-        self,
-        fields: dict[str, str],
-        *,
-        size: int | None = None,
-        lang: str | None = "en",
-    ) -> tuple[bytes, str]:
-        response = await self._post(
-            "gen",
-            size=size,
-            lang=lang,
-            json=fields,
-            headers={"Content-Type": "application/json; charset=utf-8"},
-        )
-        content_type = response.headers.get("content-type", "").split(";")[0].strip()
-        if content_type.startswith("image/"):
-            return response.content, content_type.lower()
-
-        payload = _maybe_json(response)
-        if isinstance(payload, dict):
-            status = payload.get("s", {})
-            if isinstance(status, dict) and status.get("code") not in (None, 0):
-                raise NbsError(
-                    f"NBS API rejected the QR data: {status.get('desc', 'validation failed')}",
-                    status_code=response.status_code,
-                    payload=payload,
-                )
-        raise NbsError(
-            "NBS API did not return an image.",
-            status_code=response.status_code,
-            payload=payload,
-        )
-
     async def upload(
         self,
         image_bytes: bytes,

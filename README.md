@@ -54,6 +54,50 @@ network, or put it behind an authenticated reverse proxy. DNS-rebinding
 protection can be enabled with `MCP_ALLOWED_HOSTS` (comma-separated, e.g.
 `localhost:*,ips.example.com`) and optionally `MCP_ALLOWED_ORIGINS`.
 
+## Published GHCR image
+
+The workflow in `.github/workflows/docker-publish.yml` builds multi-architecture
+images (`linux/amd64`, `linux/arm64`) and publishes them to GitHub Container
+Registry:
+
+```text
+ghcr.io/ivansop/ips-gen-mcp
+```
+
+Tag rules:
+
+| Ref | Published tags |
+| --- | --- |
+| Push to `main` | `edge`, `sha-<short>` |
+| Push tag `v1.2.3` | `1.2.3`, `1.2`, `1`, `latest`, `sha-<short>` |
+| Push tag `v0.1.0` | `0.1.0`, `0.1`, `latest`, `sha-<short>` |
+
+`edge` moves with `main`. `latest` is published only from version tags, so it
+points to the latest release. Pre-release tags such as `v1.2.3-rc.1` only get
+their exact version tag.
+
+The repository is private, so the package is normally private too. Authenticate
+before pulling:
+
+```bash
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u IvanSop --password-stdin
+docker pull ghcr.io/ivansop/ips-gen-mcp:latest
+docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/ivansop/ips-gen-mcp:latest
+```
+
+The token needs `read:packages` (and `write:packages` to push manually). To allow
+unauthenticated pulls, change the package visibility in GitHub package
+settings if your account/repository policy permits it.
+
+To trigger a release after committing and pushing `main`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Then check the repository's **Actions** tab for the `Publish Docker image` run.
+
 ## Tools
 
 | Tool | NBS method | Purpose |

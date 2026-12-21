@@ -40,7 +40,7 @@ def get_client() -> NbsClient:
 mcp = MCPServer(
     name="ips-gen-mcp",
     title="NBS IPS QR Generator / Validator",
-    version="0.1.0",
+    version="0.1.1",
     instructions=(
         "Create and validate Serbian NBS IPS QR codes for preparing a payment "
         "order. Scanning an NBS IPS QR code only pre-fills the payment order; "
@@ -58,8 +58,11 @@ mcp = MCPServer(
         "NBS performs detailed format validation. Locally the server only checks "
         "that required inputs are present and that values do not contain '|'. "
         "Missing required data returns an actionable error listing the fields. "
-        "When presenting a generated QR, show the PNG image first, then a short "
-        "list of the payment details (account, payee, amount, payment code). "
+        "The generated QR is returned as MCP image content. Some clients render "
+        "it inline; Open WebUI displays it in the tool-call block. Use an image "
+        "reference only when the client gives you a renderable one. Never invent "
+        "an image URL or emit a placeholder. Then give a short list of the "
+        "payment details (account, payee, amount, payment code). "
         "Do not include the NBS validation status, code, service messages, or "
         "JSON in the final response unless the user asks for them. "
         "Format the amount for display with thousands separators and two "
@@ -318,8 +321,10 @@ async def create_ips_qr(
 
     This creates an NBS IPS QR code for payment-order preparation, not an IPS QR
     code for instant payment at a point of sale. The payer may change the
-    pre-filled payment order in the banking app. When presenting the result,
-    show the image first, then concise payment details. Do not include the
+    pre-filled payment order in the banking app. The QR is returned as MCP image
+    content. If the client gives you no renderable image reference (for example,
+    Open WebUI shows it in the tool-call block), do not invent a URL or emit a
+    placeholder; just provide concise payment details. Do not include the
     validation status/code or service JSON in the response, and format the
     amount with thousands separators and two decimals in the response language.
     If defaults_used is non-empty, mention the defaulted field and value.

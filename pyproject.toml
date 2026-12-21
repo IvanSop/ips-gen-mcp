@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ips-gen-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "MCP server for the National Bank of Serbia IPS QR Generator / Validator API"
 readme = "README.md"
 requires-python = ">=3.11"

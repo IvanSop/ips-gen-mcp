@@ -70,7 +70,7 @@ Tag rules:
 | --- | --- |
 | Push to `main` | `edge`, `sha-<short>` |
 | Push tag `v1.2.3` | `1.2.3`, `1.2`, `1`, `latest`, `sha-<short>` |
-| Push tag `v0.1.0` | `0.1.0`, `0.1`, `latest`, `sha-<short>` |
+| Push tag `v0.1.1` | `0.1.1`, `0.1`, `latest`, `sha-<short>` |
 
 `edge` moves with `main`. `latest` is published only from version tags, so it
 points to the latest release. Pre-release tags such as `v1.2.3-rc.1` only get
@@ -92,8 +92,8 @@ settings if your account/repository policy permits it.
 To trigger a release after committing and pushing `main`:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 Then check the repository's **Actions** tab for the `Publish Docker image` run.
